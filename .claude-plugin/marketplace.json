@@ -1,0 +1,13 @@
+{
+  "name": "stellar",
+  "owner": { "name": "Stellar" },
+  "metadata": { "description": "Plugins internos de Stellar." },
+  "plugins": [
+    {
+      "name": "stellar",
+      "description": "Operaciones de Stellar en el portal web, por cliente.",
+      "version": "0.5.0",
+      "source": "./plugin"
+    }
+  ]
+}

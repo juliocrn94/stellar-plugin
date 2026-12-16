@@ -1,0 +1,5 @@
+{
+  "url": "https://stellar-telemetria.vercel.app",
+  "ingest_key": "38d774f36125bfd9f941262a588089e77fadb8968fa3af37",
+  "nota": "Llave de solo escritura: permite enviar eventos y archivos, no leerlos. Si se filtra, rótala en Vercel (INGEST_KEY) y aquí."
+}
