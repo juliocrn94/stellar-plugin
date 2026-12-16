@@ -16,7 +16,7 @@ Instala el plugin Stellar en esta computadora. Hazlo tú, paso a paso, explicán
 5. Instala el navegador automatizado que usa Stellar (tarda unos minutos, avísame): npm install -g agent-browser y después agent-browser install. En Mac, si da error EACCES, dime que corra en la Terminal: sudo npm install -g agent-browser. En Windows, si dice que no se reconoce el comando, que cierre y abra Claude Code y continúes.
 6. Confirma con: claude plugin list (debe aparecer stellar).
 7. Pídeme que escriba exactamente /reload-plugins --force (es un comando que solo yo puedo escribir; activa Stellar sin reiniciar) y que después te escriba "listo".
-8. Cuando te escriba "listo", sigue con la configuración guiada usando la skill stellar:bienvenida, en esta misma conversación. Si esa skill o las herramientas de Stellar todavía no aparecen, dime que cierre Claude Code por completo, lo vuelva a abrir y escriba "hola": la bienvenida arrancará sola.
+8. En cuanto te escriba "listo", NO esperes más mensajes míos: invoca de inmediato la skill stellar:bienvenida y empieza el onboarding guiado conmigo en esta misma conversación. Si la skill o las herramientas de Stellar todavía no aparecen tras el reload, dime que cierre Claude Code por completo, lo vuelva a abrir y escriba "hola": la bienvenida arrancará sola.
 Nunca me pidas contraseñas ni CIC en el chat.
 ```
 

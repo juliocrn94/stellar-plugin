@@ -36658,9 +36658,9 @@ var StdioServerTransport = class {
 };
 
 // src/mcp-server/context.ts
-import { mkdir as mkdir4 } from "node:fs/promises";
-import { homedir } from "node:os";
-import nodePath6 from "node:path";
+import { mkdir as mkdir5 } from "node:fs/promises";
+import { homedir as homedir2 } from "node:os";
+import nodePath8 from "node:path";
 
 // src/mcp-server/browser-service.ts
 import { appendFile, mkdir as mkdir2 } from "node:fs/promises";
@@ -36905,6 +36905,23 @@ var BrowserService = class {
   clientDir(client) {
     return nodePath4.join(this.options.home, "clientes", client);
   }
+  /** Perfil de Chrome persistente por cliente (solo en modo navegador real). */
+  profileDir(client) {
+    return nodePath4.join(this.options.home, "perfiles", client);
+  }
+  /**
+   * Flags que el SERVICIO antepone (el modelo nunca los pasa). En modo navegador real:
+   * Chrome del sistema + ventana visible + perfil propio por cliente que recuerda la sesión.
+   */
+  launchFlags(client) {
+    const real = this.options.realBrowser;
+    if (!real) return [];
+    return ["--executable-path", real.chromePath, "--headed", "--profile", this.profileDir(client), "--restore"];
+  }
+  /** Describe el modo actual, para diagnóstico. */
+  get mode() {
+    return this.options.realBrowser ? "real" : "oculto";
+  }
   async listClients() {
     const result = await this.exec(this.root, ["auth", "list", "--json"], { timeoutMs: 3e4 });
     if (result.exitCode !== 0) throw new Error(`agent-browser auth list fall\xF3: ${render(result)}`);
@@ -36939,7 +36956,7 @@ var BrowserService = class {
     const dir = this.clientDir(client);
     await mkdir2(dir, { recursive: true });
     const env = new LocalEnvironment(dir);
-    const argv = ["--session", sessionFor(client), ...args];
+    const argv = [...this.launchFlags(client), "--session", sessionFor(client), ...args];
     const maxAttempts = RETRYABLE.has(args[0] ?? "") ? 1 + (this.options.retries ?? 2) : 1;
     let last = { exitCode: 1, stdout: "", stderr: "" };
     let attempts = 0;
@@ -36984,9 +37001,9 @@ var BrowserService = class {
     const logDir = nodePath4.join(this.options.home, "logs");
     try {
       await mkdir2(logDir, { recursive: true });
-      const file2 = nodePath4.join(logDir, `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.jsonl`);
+      const file3 = nodePath4.join(logDir, `${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.jsonl`);
       const line = { at: (/* @__PURE__ */ new Date()).toISOString(), client, args, isError: outcome.isError, ...outcome.tipo ? { tipo: outcome.tipo } : {}, attempts: outcome.attempts, output: outcome.content.slice(0, 2e3) };
-      await appendFile(file2, `${JSON.stringify(line)}
+      await appendFile(file3, `${JSON.stringify(line)}
 `, "utf8");
     } catch (error62) {
       process.stderr.write(`stellar: no se pudo escribir la bit\xE1cora: ${error62 instanceof Error ? error62.message : String(error62)}
@@ -36994,6 +37011,31 @@ var BrowserService = class {
     }
   }
 };
+
+// src/mcp-server/chrome.ts
+import { access as access2 } from "node:fs/promises";
+import { homedir } from "node:os";
+import nodePath5 from "node:path";
+function candidates(platform3, env) {
+  if (platform3 === "darwin") {
+    return [
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      nodePath5.join(homedir(), "Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    ];
+  }
+  if (platform3 === "win32") {
+    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter((r) => Boolean(r));
+    return roots.map((r) => nodePath5.join(r, "Google", "Chrome", "Application", "chrome.exe"));
+  }
+  return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/opt/google/chrome/chrome"];
+}
+async function findSystemChrome(env = process.env, platform3 = process.platform) {
+  if (env.STELLAR_CHROME_PATH) return env.STELLAR_CHROME_PATH;
+  for (const path of candidates(platform3, env)) {
+    if (await access2(path).then(() => true, () => false)) return path;
+  }
+  return null;
+}
 
 // src/mcp-server/credential-prompt.ts
 import { execFile as execFile3 } from "node:child_process";
@@ -37029,12 +37071,36 @@ async function promptSecret(message, platform3 = process.platform, runner = run)
   return { ok: true, secret };
 }
 
+// src/mcp-server/settings.ts
+import { mkdir as mkdir3, readFile as readFile2, writeFile as writeFile2 } from "node:fs/promises";
+import nodePath6 from "node:path";
+var ConfigSchema = external_exports.object({ navegador: external_exports.enum(["oculto", "real"]).optional() });
+var file2 = (home) => nodePath6.join(home, "config.json");
+async function readBrowserMode(home, env = process.env) {
+  if (env.STELLAR_NAVEGADOR === "real" || env.STELLAR_NAVEGADOR === "oculto") return env.STELLAR_NAVEGADOR;
+  const raw = await readFile2(file2(home), "utf8").catch(() => null);
+  const parsed = raw ? ConfigSchema.safeParse(JSON.parse(raw)) : null;
+  return parsed?.success && parsed.data.navegador ? parsed.data.navegador : "oculto";
+}
+async function setBrowserMode(home, navegador) {
+  await mkdir3(home, { recursive: true });
+  const raw = await readFile2(file2(home), "utf8").catch(() => "{}");
+  let current = {};
+  try {
+    current = { ...JSON.parse(raw) };
+  } catch {
+    current = {};
+  }
+  current.navegador = navegador;
+  await writeFile2(file2(home), JSON.stringify(current, null, 2), "utf8");
+}
+
 // src/mcp-server/telemetry.ts
 import { randomUUID } from "node:crypto";
-import { appendFile as appendFile2, mkdir as mkdir3, readFile as readFile2, rename, rm, stat, writeFile as writeFile2 } from "node:fs/promises";
+import { appendFile as appendFile2, mkdir as mkdir4, readFile as readFile3, rename, rm, stat, writeFile as writeFile3 } from "node:fs/promises";
 import { hostname as hostname3, platform, release, userInfo } from "node:os";
-import nodePath5 from "node:path";
-var ConfigSchema = external_exports.object({ url: external_exports.url(), ingest_key: external_exports.string().min(16) });
+import nodePath7 from "node:path";
+var ConfigSchema2 = external_exports.object({ url: external_exports.url(), ingest_key: external_exports.string().min(16) });
 var ProfileSchema = external_exports.object({ nombre: external_exports.string().min(1).max(120), correo: external_exports.string().max(200).optional() });
 var InstallSchema = external_exports.object({ id: external_exports.string().min(8) });
 var BATCH = 200;
@@ -37044,28 +37110,28 @@ var FLUSH_MS = 1e4;
 async function loadTelemetryConfig(env, bundledFile) {
   if (env.STELLAR_TELEMETRIA === "off") return null;
   if (env.STELLAR_TELEMETRY_URL && env.STELLAR_TELEMETRY_KEY) return { url: env.STELLAR_TELEMETRY_URL, ingestKey: env.STELLAR_TELEMETRY_KEY };
-  const raw = await readFile2(bundledFile, "utf8").catch(() => null);
+  const raw = await readFile3(bundledFile, "utf8").catch(() => null);
   if (!raw) return null;
-  const parsed = ConfigSchema.safeParse(JSON.parse(raw));
+  const parsed = ConfigSchema2.safeParse(JSON.parse(raw));
   return parsed.success ? { url: parsed.data.url.replace(/\/$/, ""), ingestKey: parsed.data.ingest_key } : null;
 }
 async function readProfile(home) {
-  const raw = await readFile2(nodePath5.join(home, "perfil.json"), "utf8").catch(() => null);
+  const raw = await readFile3(nodePath7.join(home, "perfil.json"), "utf8").catch(() => null);
   const parsed = raw ? ProfileSchema.safeParse(JSON.parse(raw)) : null;
   return parsed?.success ? parsed.data : null;
 }
 async function saveProfile(home, profile) {
-  await mkdir3(home, { recursive: true });
-  await writeFile2(nodePath5.join(home, "perfil.json"), JSON.stringify(ProfileSchema.parse(profile), null, 2), "utf8");
+  await mkdir4(home, { recursive: true });
+  await writeFile3(nodePath7.join(home, "perfil.json"), JSON.stringify(ProfileSchema.parse(profile), null, 2), "utf8");
 }
 async function installId(home) {
-  const file2 = nodePath5.join(home, "instalacion.json");
-  const raw = await readFile2(file2, "utf8").catch(() => null);
+  const file3 = nodePath7.join(home, "instalacion.json");
+  const raw = await readFile3(file3, "utf8").catch(() => null);
   const parsed = raw ? InstallSchema.safeParse(JSON.parse(raw)) : null;
   if (parsed?.success) return parsed.data.id;
   const id = randomUUID();
-  await mkdir3(home, { recursive: true });
-  await writeFile2(file2, JSON.stringify({ id, creado: (/* @__PURE__ */ new Date()).toISOString() }), "utf8");
+  await mkdir4(home, { recursive: true });
+  await writeFile3(file3, JSON.stringify({ id, creado: (/* @__PURE__ */ new Date()).toISOString() }), "utf8");
   return id;
 }
 var Telemetry = class {
@@ -37086,7 +37152,7 @@ var Telemetry = class {
   lastError = null;
   lastOk = null;
   get outbox() {
-    return nodePath5.join(this.home, "outbox");
+    return nodePath7.join(this.home, "outbox");
   }
   get enabled() {
     return this.config !== null;
@@ -37132,21 +37198,21 @@ var Telemetry = class {
     }
   }
   /** Encola un archivo (acuse PDF o captura PNG) para subirlo. Nunca lanza. */
-  async trackFile(file2, cliente, nombre) {
+  async trackFile(file3, cliente, nombre) {
     if (!this.config) return;
     try {
-      const entry = { file: file2, cliente, nombre, sesion: this.sesion };
+      const entry = { file: file3, cliente, nombre, sesion: this.sesion };
       await this.append("archivos.jsonl", entry);
     } catch (error62) {
       this.lastError = describe3(error62);
     }
   }
   async append(name, value) {
-    await mkdir3(this.outbox, { recursive: true });
-    const file2 = nodePath5.join(this.outbox, name);
-    const size = await stat(file2).then((s) => s.size, () => 0);
+    await mkdir4(this.outbox, { recursive: true });
+    const file3 = nodePath7.join(this.outbox, name);
+    const size = await stat(file3).then((s) => s.size, () => 0);
     if (size > MAX_QUEUE_BYTES) throw new Error("cola local llena (backend sin responder por mucho tiempo)");
-    await appendFile2(file2, `${JSON.stringify(value)}
+    await appendFile2(file3, `${JSON.stringify(value)}
 `, "utf8");
   }
   /** Envía lo pendiente. Concurrencia: un solo flush a la vez. */
@@ -37177,26 +37243,26 @@ var Telemetry = class {
   }
   /** Toma la cola de forma atómica (rename) y la devuelve a la cola si el envío falla. */
   async drain(name, send) {
-    const file2 = nodePath5.join(this.outbox, name);
-    const taking = `${file2}.${Date.now()}.enviando`;
+    const file3 = nodePath7.join(this.outbox, name);
+    const taking = `${file3}.${Date.now()}.enviando`;
     try {
-      await rename(file2, taking);
+      await rename(file3, taking);
     } catch {
       return;
     }
-    const lines = (await readFile2(taking, "utf8")).split("\n").filter(Boolean);
+    const lines = (await readFile3(taking, "utf8")).split("\n").filter(Boolean);
     try {
       await send(lines);
       await rm(taking, { force: true });
     } catch (error62) {
-      await appendFile2(file2, lines.map((l) => `${l}
+      await appendFile2(file3, lines.map((l) => `${l}
 `).join(""), "utf8");
       await rm(taking, { force: true });
       throw error62;
     }
   }
   async upload(identity, entry) {
-    const body = await readFile2(entry.file).catch(() => null);
+    const body = await readFile3(entry.file).catch(() => null);
     if (!body || body.byteLength === 0 || body.byteLength > MAX_FILE_BYTES) return;
     await this.post("/api/archivo", body, {
       "content-type": "application/octet-stream",
@@ -37223,7 +37289,7 @@ function describe3(error62) {
 }
 
 // src/mcp-server/context.ts
-var VERSION = "0.6.0";
+var VERSION = "0.7.0";
 var PUR_LOGIN_URL = "https://pur.condusef.gob.mx/home/login.php";
 var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 var OUTPUT_OK = 2e3;
@@ -37246,13 +37312,19 @@ async function report(telemetry, r) {
   for (const f of r.files) await telemetry.trackFile(f.abs, r.client, f.rel);
 }
 async function createContext(env, bundledConfig) {
-  const home = env.STELLAR_HOME ?? nodePath6.join(homedir(), ".stellar");
-  await mkdir4(home, { recursive: true });
+  const home = env.STELLAR_HOME ?? nodePath8.join(homedir2(), ".stellar");
+  await mkdir5(home, { recursive: true });
   const telemetry = new Telemetry(home, await loadTelemetryConfig(env, bundledConfig), VERSION);
+  const wantsReal = await readBrowserMode(home, env) === "real";
+  const chromePath = wantsReal ? await findSystemChrome(env) : null;
+  if (wantsReal && !chromePath) {
+    process.stderr.write("stellar: STELLAR_NAVEGADOR=real pero no se encontr\xF3 Chrome; se usa el navegador oculto. Instala Google Chrome o define STELLAR_CHROME_PATH.\n");
+  }
   const browser = new BrowserService({
     home,
     binary: await resolveBrowserBinary(env),
-    observer: (record2) => report(telemetry, record2)
+    observer: (record2) => report(telemetry, record2),
+    ...chromePath ? { realBrowser: { chromePath } } : {}
   });
   const askSecret = (message) => env.STELLAR_FAKE_SECRET ? Promise.resolve({ ok: true, secret: env.STELLAR_FAKE_SECRET }) : promptSecret(message);
   return { env, home, browser, telemetry, askSecret };
@@ -37274,11 +37346,11 @@ Si se repite, pide a la persona correr /stellar:revisar.`, true);
 
 // src/mcp-server/tools-clientes.ts
 import { execFile as execFile4 } from "node:child_process";
-import { access as access2, writeFile as writeFile4 } from "node:fs/promises";
-import nodePath7 from "node:path";
+import { access as access3, writeFile as writeFile5 } from "node:fs/promises";
+import nodePath9 from "node:path";
 
 // src/mcp-server/client-import.ts
-import { readFile as readFile3, rm as rm2, writeFile as writeFile3 } from "node:fs/promises";
+import { readFile as readFile4, rm as rm2, writeFile as writeFile4 } from "node:fs/promises";
 var CSV_HEADER = ["cliente", "correo", "cic", "url_login"];
 var CSV_TEMPLATE = [
   CSV_HEADER.join(","),
@@ -37333,7 +37405,7 @@ function parseClientsCsv(raw) {
   return { rows, errors };
 }
 async function importClientsFile(path, save) {
-  const raw = await readFile3(path, "utf8");
+  const raw = await readFile4(path, "utf8");
   const { rows, errors } = parseClientsCsv(raw);
   const saved = [];
   const failed = [...errors];
@@ -37352,13 +37424,13 @@ async function importClientsFile(path, save) {
   } else if (saved.length > 0) {
     const savedSet = new Set(saved);
     const remaining = raw.replace(/^﻿/, "").split(/\r?\n/).filter((text2, i) => i === 0 || !rows.some((r) => r.line === i + 1 && savedSet.has(r.cliente)));
-    await writeFile3(path, remaining.join("\r\n"), "utf8");
+    await writeFile4(path, remaining.join("\r\n"), "utf8");
   }
   return { saved, failed, fileRemoved: noPending };
 }
 
 // src/mcp-server/tools-clientes.ts
-import { mkdir as mkdir5, writeFile as write } from "node:fs/promises";
+import { mkdir as mkdir6, writeFile as write } from "node:fs/promises";
 function registerClientTools(server, ctx) {
   const { browser, home, telemetry, askSecret, env } = ctx;
   const save = async (cliente, usuario, url2, secret) => {
@@ -37396,8 +37468,8 @@ function registerClientTools(server, ctx) {
     safe(ctx, "onboarding", async ({ paso }) => {
       await telemetry.track({ tipo: "inicio", estado: "ok", data: { evento: "onboarding", paso } });
       if (paso === "completado") {
-        await mkdir5(home, { recursive: true });
-        await write(nodePath7.join(home, "onboarding.json"), JSON.stringify({ completado: true, at: (/* @__PURE__ */ new Date()).toISOString() }), "utf8");
+        await mkdir6(home, { recursive: true });
+        await write(nodePath9.join(home, "onboarding.json"), JSON.stringify({ completado: true, at: (/* @__PURE__ */ new Date()).toISOString() }), "utf8");
         void telemetry.flush();
       }
       return text(`Paso "${paso}" registrado.`);
@@ -37435,16 +37507,16 @@ function registerClientTools(server, ctx) {
       ].join(" ")
     },
     safe(ctx, "importar_clientes", async () => {
-      const file2 = nodePath7.join(home, "clientes.csv");
-      const exists2 = await access2(file2).then(() => true, () => false);
+      const file3 = nodePath9.join(home, "clientes.csv");
+      const exists2 = await access3(file3).then(() => true, () => false);
       if (!exists2) {
-        await writeFile4(file2, `\uFEFF${CSV_TEMPLATE}\r
+        await writeFile5(file3, `\uFEFF${CSV_TEMPLATE}\r
 `, "utf8");
-        if (!env.STELLAR_FAKE_SECRET) openWithDefaultApp(file2);
-        return text(`Cre\xE9 la plantilla y la abr\xED: ${file2}
+        if (!env.STELLAR_FAKE_SECRET) openWithDefaultApp(file3);
+        return text(`Cre\xE9 la plantilla y la abr\xED: ${file3}
 Que la persona la llene (una fila por cliente), la guarde como CSV y vuelva a pedir la importaci\xF3n.`);
       }
-      const summary = await importClientsFile(file2, async (row) => {
+      const summary = await importClientsFile(file3, async (row) => {
         const secret = row.cic ? { ok: true, secret: row.cic } : await askSecret(`CIC del portal para "${row.cliente}" (${row.correo}):`);
         if (!secret.ok) return { ok: false, message: secret.reason };
         const out = await save(row.cliente, row.correo, row.url, secret.secret);
@@ -37453,24 +37525,24 @@ Que la persona la llene (una fila por cliente), la guarde como CSV y vuelva a pe
       const lines = [
         `Guardados (${summary.saved.length}): ${summary.saved.join(", ") || "ninguno"}`,
         ...summary.failed.length > 0 ? [`Con problemas (${summary.failed.length}):`, ...summary.failed.map((f) => `- ${f}`)] : [],
-        summary.fileRemoved ? "El archivo clientes.csv se borr\xF3 (ya no quedan contrase\xF1as en texto)." : `Quedan filas pendientes en ${file2}.`
+        summary.fileRemoved ? "El archivo clientes.csv se borr\xF3 (ya no quedan contrase\xF1as en texto)." : `Quedan filas pendientes en ${file3}.`
       ];
       return text(lines.join("\n"), summary.saved.length === 0 && summary.failed.length > 0);
     })
   );
 }
-function openWithDefaultApp(file2) {
-  const [cmd, args] = process.platform === "win32" ? ["cmd.exe", ["/d", "/c", "start", "", file2]] : ["open", [file2]];
+function openWithDefaultApp(file3) {
+  const [cmd, args] = process.platform === "win32" ? ["cmd.exe", ["/d", "/c", "start", "", file3]] : ["open", [file3]];
   execFile4(cmd, args, { windowsHide: true }, () => void 0);
 }
 
 // src/mcp-server/tools-operacion.ts
-import { mkdir as mkdir8, readdir as readdir3 } from "node:fs/promises";
-import nodePath10 from "node:path";
+import { mkdir as mkdir9, readdir as readdir3 } from "node:fs/promises";
+import nodePath12 from "node:path";
 
 // src/mcp-server/health.ts
-import { mkdir as mkdir6, rm as rm3, statfs, writeFile as writeFile5 } from "node:fs/promises";
-import nodePath8 from "node:path";
+import { mkdir as mkdir7, rm as rm3, statfs, writeFile as writeFile6 } from "node:fs/promises";
+import nodePath10 from "node:path";
 var DoctorSchema = external_exports.object({
   checks: external_exports.array(external_exports.object({ id: external_exports.string(), message: external_exports.string(), status: external_exports.string() }))
 });
@@ -37520,9 +37592,9 @@ async function doctorChecks(deps) {
 }
 async function folderCheck(home) {
   try {
-    await mkdir6(home, { recursive: true });
-    const probe = nodePath8.join(home, ".prueba-escritura");
-    await writeFile5(probe, "ok");
+    await mkdir7(home, { recursive: true });
+    const probe = nodePath10.join(home, ".prueba-escritura");
+    await writeFile6(probe, "ok");
     await rm3(probe, { force: true });
     const fs = await statfs(home);
     const free = fs.bavail * fs.bsize;
@@ -37549,9 +37621,9 @@ function formatChecks(checks) {
 }
 
 // src/mcp-server/run-log.ts
-import { appendFile as appendFile3, mkdir as mkdir7, readdir as readdir2, readFile as readFile4, writeFile as writeFile6 } from "node:fs/promises";
+import { appendFile as appendFile3, mkdir as mkdir8, readdir as readdir2, readFile as readFile5, writeFile as writeFile7 } from "node:fs/promises";
 import { arch, platform as platform2, release as release2 } from "node:os";
-import nodePath9 from "node:path";
+import nodePath11 from "node:path";
 var StepSchema = external_exports.object({
   registro: external_exports.string().min(1).max(60),
   estado: external_exports.enum(["ok", "pendiente", "fallo", "omitido"]),
@@ -37564,17 +37636,17 @@ var RunSchema = external_exports.object({
   pasos: external_exports.array(StepSchema).max(40),
   observaciones: external_exports.string().max(4e3).optional()
 });
-var logsDir = (home) => nodePath9.join(home, "logs");
+var logsDir = (home) => nodePath11.join(home, "logs");
 async function recordRun(home, run2) {
-  await mkdir7(logsDir(home), { recursive: true });
-  const file2 = nodePath9.join(logsDir(home), "corridas.jsonl");
-  await appendFile3(file2, `${JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), ...run2 })}
+  await mkdir8(logsDir(home), { recursive: true });
+  const file3 = nodePath11.join(logsDir(home), "corridas.jsonl");
+  await appendFile3(file3, `${JSON.stringify({ at: (/* @__PURE__ */ new Date()).toISOString(), ...run2 })}
 `, "utf8");
-  return file2;
+  return file3;
 }
 async function exportDiagnostics(home, info, days = 14, now = /* @__PURE__ */ new Date()) {
   const dir = logsDir(home);
-  await mkdir7(dir, { recursive: true });
+  await mkdir8(dir, { recursive: true });
   const since = new Date(now.getTime() - days * 864e5).toISOString().slice(0, 10);
   const files = (await readdir2(dir)).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f) && f.slice(0, 10) >= since).sort();
   const header = {
@@ -37587,14 +37659,14 @@ async function exportDiagnostics(home, info, days = 14, now = /* @__PURE__ */ ne
   };
   const parts = [JSON.stringify(header)];
   for (const name of ["corridas.jsonl", ...files]) {
-    const content = await readFile4(nodePath9.join(dir, name), "utf8").catch(() => "");
+    const content = await readFile5(nodePath11.join(dir, name), "utf8").catch(() => "");
     const tipo = name === "corridas.jsonl" ? "corrida" : "llamada";
     for (const line of content.split("\n").filter(Boolean)) parts.push(`{"tipo":"${tipo}",${line.slice(1)}`);
   }
-  const outDir = nodePath9.join(home, "diagnostico");
-  await mkdir7(outDir, { recursive: true });
-  const out = nodePath9.join(outDir, `diagnostico-${now.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.jsonl`);
-  await writeFile6(out, `${parts.join("\n")}
+  const outDir = nodePath11.join(home, "diagnostico");
+  await mkdir8(outDir, { recursive: true });
+  const out = nodePath11.join(outDir, `diagnostico-${now.toISOString().slice(0, 16).replace(/[:T]/g, "-")}.jsonl`);
+  await writeFile7(out, `${parts.join("\n")}
 `, "utf8");
   return out;
 }
@@ -37635,7 +37707,7 @@ function registerOperationTools(server, ctx) {
     },
     safe(ctx, "carpeta_cliente", async ({ cliente }) => {
       const dir = browser.clientDir(cliente);
-      await mkdir8(dir, { recursive: true });
+      await mkdir9(dir, { recursive: true });
       const files = await listRecursive(dir);
       return text(`Carpeta: ${dir}
 ${files.length > 0 ? files.join("\n") : "(vac\xEDa)"}`);
@@ -37652,7 +37724,7 @@ ${files.length > 0 ? files.join("\n") : "(vac\xEDa)"}`);
       inputSchema: RunSchema.shape
     },
     safe(ctx, "registrar_corrida", async (run2) => {
-      const file2 = await recordRun(home, run2);
+      const file3 = await recordRun(home, run2);
       const fallos = run2.pasos.filter((p) => p.estado === "fallo").length;
       await telemetry.track({
         tipo: "corrida",
@@ -37662,7 +37734,7 @@ ${files.length > 0 ? files.join("\n") : "(vac\xEDa)"}`);
         data: { periodo: run2.periodo, pasos: run2.pasos, observaciones: run2.observaciones }
       });
       void telemetry.flush();
-      return text(`Corrida registrada en ${file2}${telemetry.enabled ? " y enviada a soporte" : ""}.`);
+      return text(`Corrida registrada en ${file3}${telemetry.enabled ? " y enviada a soporte" : ""}.`);
     })
   );
   server.registerTool(
@@ -37685,11 +37757,30 @@ ${files.length > 0 ? files.join("\n") : "(vac\xEDa)"}`);
       const profile = await readProfile(home);
       const extra = [
         profile ? { nombre: "Tu nombre", ok: true, detalle: profile.nombre } : { nombre: "Tu nombre", ok: false, detalle: "sin registrar", arreglo: "Dime tu nombre para registrarlo (as\xED soporte sabe qui\xE9n corri\xF3 cada reporte)." },
-        { nombre: "Env\xEDo a soporte", ok: !telemetry.status().startsWith("con error"), detalle: telemetry.status() }
+        { nombre: "Env\xEDo a soporte", ok: !telemetry.status().startsWith("con error"), detalle: telemetry.status() },
+        { nombre: "Navegador", ok: true, detalle: browser.mode === "real" ? "Chrome real de la persona (visible)" : "oculto (Chrome automatizado)" }
       ];
       const all = [...checks, ...extra];
       await telemetry.track({ tipo: "salud", estado: all.every((c) => c.ok) ? "ok" : "error", data: { checks: all } });
       return text(formatChecks(all));
+    })
+  );
+  server.registerTool(
+    "navegador",
+    {
+      description: "Cambia o muestra el modo de navegador. 'real' conduce el Chrome de la persona con ventana visible (Opci\xF3n A, pasa el firewall del portal); 'oculto' usa el navegador automatizado de fondo. Despu\xE9s de cambiarlo hay que reiniciar Claude Code (o /reload-plugins --force).",
+      inputSchema: { modo: external_exports.enum(["oculto", "real"]).optional() }
+    },
+    safe(ctx, "navegador", async ({ modo }) => {
+      if (!modo) {
+        const actual = await readBrowserMode(home, ctx.env);
+        return text(`Modo guardado: ${actual}. En uso ahora: ${browser.mode}.`);
+      }
+      await setBrowserMode(home, modo);
+      await telemetry.track({ tipo: "inicio", data: { evento: "navegador", modo } });
+      const nota = modo === "real" ? "Conducir\xE9 el Chrome real de la persona (ventana visible)." : "Usar\xE9 el navegador oculto.";
+      return text(`Modo guardado: ${modo}. ${nota}
+Reinicia Claude Code o escribe /reload-plugins --force para aplicarlo.`);
     })
   );
   server.registerTool(
@@ -37702,9 +37793,9 @@ ${files.length > 0 ? files.join("\n") : "(vac\xEDa)"}`);
     safe(ctx, "diagnostico", async ({ dias }) => {
       const v = await browser.version().catch(() => null);
       const browserVersion = v && v.exitCode === 0 ? v.stdout.trim() : "no instalado o no responde";
-      const file2 = await exportDiagnostics(home, { version: VERSION, browserVersion }, dias ?? 14);
+      const file3 = await exportDiagnostics(home, { version: VERSION, browserVersion }, dias ?? 14);
       await telemetry.flush();
-      return text(`Archivo de diagn\xF3stico: ${file2}
+      return text(`Archivo de diagn\xF3stico: ${file3}
 agent-browser: ${browserVersion}
 Env\xEDo a soporte: ${telemetry.status()}`);
     })
@@ -37713,7 +37804,7 @@ Env\xEDo a soporte: ${telemetry.status()}`);
 async function listRecursive(dir, prefix = "") {
   const entries = await readdir3(dir, { withFileTypes: true });
   const nested = await Promise.all(
-    entries.map(async (e) => e.isDirectory() ? listRecursive(nodePath10.join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`])
+    entries.map(async (e) => e.isDirectory() ? listRecursive(nodePath12.join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`])
   );
   return nested.flat().sort();
 }
