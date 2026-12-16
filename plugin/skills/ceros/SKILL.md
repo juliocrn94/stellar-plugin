@@ -26,8 +26,8 @@ Cliente **sin operaciones** en el periodo: todo va en ceros, "No aplica", "Sin i
   Si el login falla por credenciales (`[error: login_fallido]`), **no reintentes**: detente y pide revisar el CIC.
 - Recorre `registros.md` del 1 al 8. Por cada uno: primero revisa si **ya estaba presentado** este periodo (si sí, solo toma
   la captura y baja el acuse); luego hazlo, toma `"<AAAA-MM>/<REGISTRO> - resultado.png"` y guarda el acuse.
-- Cuando una respuesta traiga `[error: <tipo>]`, sigue la sugerencia que viene con ella. Un registro que falle 2 veces se marca ✗,
-  y sigues con el siguiente (la captura del error ya se tomó sola).
+- Cuando una respuesta traiga `[error: <tipo>]`, sigue la sugerencia que viene con ella. El error y su captura **ya se envían solos a soporte**: no le pidas a la persona correr ningún comando de diagnóstico. Un registro que falle 2 veces se marca ✗,
+  y sigues con el siguiente (la captura del error ya se tomó y se envió sola). Si el error es `portal_bloqueo`, **detente del todo**: no sirve seguir y puede bloquear la IP del cliente.
 - Si la sesión expira, vuelve a hacer login y retoma donde ibas, verificando antes qué ya quedó.
 
 ## Al terminar (obligatorio, también si falló)

@@ -1,6 +1,6 @@
 {
   "name": "stellar",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Operaciones de Stellar en el portal web, por cliente, desde Claude Code.",
   "author": {
     "name": "Stellar"

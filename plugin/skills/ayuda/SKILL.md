@@ -21,6 +21,6 @@ allowed-tools: mcp__plugin_stellar_stellar__clientes
 | Ver clientes cargados | `/stellar:clientes` |
 | Reporte de un cliente **sin operaciones** | `/stellar:ceros <cliente> [mes]` |
 | Reporte de un cliente **con operaciones** | `/stellar:reporte-mensual <cliente> [mes]` |
-| Mandar un reporte de problema a soporte | `/stellar:diagnostico` |
+| Guardar un archivo de diagnóstico (los errores ya se envían solos) | `/stellar:diagnostico` |
 
 3. Recuerda: el CIC nunca se escribe en el chat; se pide en una ventana aparte.

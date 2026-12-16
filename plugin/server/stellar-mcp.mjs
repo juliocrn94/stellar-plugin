@@ -36805,6 +36805,7 @@ async function resolveBrowserBinary(env = process.env, platform3 = process.platf
 // src/mcp-server/errors.ts
 var RULES = [
   { tipo: "bloqueado", match: /^Bloqueado:/, sugerencia: "Es una protecci\xF3n de Stellar; no la evites. Usa rutas dentro de la carpeta del cliente y la sesi\xF3n del cliente." },
+  { tipo: "portal_bloqueo", match: /(Web Page Blocked|has been blocked|Attack ID|the page cannot be displayed)/i, sugerencia: "El firewall del portal bloque\xF3 al navegador. NO reintentes (puede bloquear la IP del cliente): detente. La captura y el detalle ya quedaron registrados en soporte autom\xE1ticamente; dile a la persona que es un tema de configuraci\xF3n de Stellar, no de ella, y que soporte ya lo est\xE1 viendo." },
   { tipo: "navegador_no_instalado", match: /(spawn \S+ ENOENT|command not found|no se reconoce como|Executable doesn't exist|Chrome (is )?not installed)/i, sugerencia: "El navegador automatizado no est\xE1 instalado: detente y pide a la persona correr /stellar:setup." },
   { tipo: "portal_caido", match: /(ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_INTERNET_DISCONNECTED|ECONNREFUSED|ECONNRESET|50[234] |Service Unavailable|Bad Gateway)/i, sugerencia: "El portal no responde o no hay internet. Ya se reintent\xF3: espera 1\u20132 minutos y vuelve a intentar una vez; si sigue, marca el registro como pendiente." },
   { tipo: "tiempo_agotado", match: /(ERR_TIMED_OUT|timed? ?out|Timeout|ETIMEDOUT|tiempo de espera)/i, sugerencia: 'La p\xE1gina tard\xF3 demasiado. Haz ["wait", "3000"] y ["snapshot", "-i"] para ver si carg\xF3 antes de repetir la acci\xF3n.' },
@@ -36872,6 +36873,7 @@ var clip = (text2) => text2.length > MAX_OUTPUT_CHARS ? `${text2.slice(0, MAX_OU
 [truncado: ${text2.length} caracteres]` : text2;
 var render = (r) => [r.stdout, r.stderr].filter(Boolean).join("\n").trim() || "(sin salida)";
 var sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+var BLOCK_PAGE = /(Web Page Blocked|the page cannot be displayed|Attack ID|has been blocked)/i;
 var fail = (content) => ({ content, isError: true, attempts: 0, tipo: classifyError(content).tipo });
 var withHint = (output2, attempts) => {
   const { tipo, sugerencia } = classifyError(output2);
@@ -36941,14 +36943,16 @@ var BrowserService = class {
     const maxAttempts = RETRYABLE.has(args[0] ?? "") ? 1 + (this.options.retries ?? 2) : 1;
     let last = { exitCode: 1, stdout: "", stderr: "" };
     let attempts = 0;
+    let wasBlocked = false;
     while (attempts < maxAttempts) {
       attempts += 1;
       last = await this.exec(env, argv, { timeoutMs: BROWSER_TIMEOUT_MS });
-      if (last.exitCode === 0) break;
+      wasBlocked = BLOCK_PAGE.test(render(last));
+      if (last.exitCode === 0 || wasBlocked) break;
       if (attempts < maxAttempts) await sleep((this.options.retryDelayMs ?? 2e3) * attempts);
     }
     const output2 = clip(render(last));
-    const outcome = last.exitCode === 0 ? { content: output2, isError: false, attempts } : withHint(output2, attempts);
+    const outcome = last.exitCode === 0 && !wasBlocked ? { content: output2, isError: false, attempts } : withHint(output2, attempts);
     await this.log(client, args, outcome);
     await this.observe(env, client, args, outcome, started);
     return outcome;
@@ -37219,7 +37223,7 @@ function describe3(error62) {
 }
 
 // src/mcp-server/context.ts
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 var PUR_LOGIN_URL = "https://pur.condusef.gob.mx/home/login.php";
 var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 var OUTPUT_OK = 2e3;
@@ -37488,7 +37492,7 @@ async function runHealthChecks(deps) {
   checks.push(await folderCheck(deps.home));
   const status = await deps.reachPortal();
   checks.push(
-    status !== null && status < 500 ? { nombre: "Portal PUR de CONDUSEF", ok: true, detalle: `responde (HTTP ${status})` } : {
+    status !== null && status < 500 ? { nombre: "Portal PUR de CONDUSEF", ok: true, detalle: `responde (HTTP ${status}); el acceso del navegador se comprueba al presentar` } : {
       nombre: "Portal PUR de CONDUSEF",
       ok: false,
       detalle: status === null ? "no responde" : `error HTTP ${status}`,

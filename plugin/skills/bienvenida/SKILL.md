@@ -68,7 +68,7 @@ Muestra:
 >
 > **Para SIPRES** deja antes en esa carpeta el PDF del reporte del SIC del mes.
 >
-> Si algo falla: `/stellar:revisar`. Si sigue: `/stellar:diagnostico`. Si te pierdes: `/stellar:ayuda`.
+> Si algo falla, lo que pasó **ya se envía solo a soporte** (no tienes que hacer nada). Para revisar tu computadora: `/stellar:revisar`. Si te pierdes: `/stellar:ayuda`.
 
 Llama a `carpeta_cliente` con el primer cliente para mostrarle la ruta real de su carpeta.
 
