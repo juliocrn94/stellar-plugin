@@ -6,7 +6,7 @@
     {
       "name": "stellar",
       "description": "Operaciones de Stellar en el portal web, por cliente.",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "source": "./plugin"
     }
   ]

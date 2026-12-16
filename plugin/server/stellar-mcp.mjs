@@ -36812,6 +36812,7 @@ var RULES = [
   { tipo: "dialogo_pendiente", match: /(dialogBlocked|dialog (is )?(open|pending|showing)|JavaScript dialog|pending dialog)/i, sugerencia: 'Hay un di\xE1logo abierto: lee su texto con ["dialog", "status"] y resu\xE9lvelo con ["dialog", "accept"] o ["dialog", "dismiss"].' },
   { tipo: "ref_vencido", match: /(stale|ref @?e\d+ (not found|no existe)|unknown ref|Element ref)/i, sugerencia: 'Los refs cambiaron porque la p\xE1gina cambi\xF3: haz ["snapshot", "-i"] y usa los refs nuevos.' },
   { tipo: "elemento_no_encontrado", match: /(no element|element not found|not visible|not attached|selector.*(not found|no match)|strict mode violation)/i, sugerencia: 'El elemento no est\xE1 en la p\xE1gina: haz ["snapshot", "-i"], revisa si hay un modal encima o si el portal cambi\xF3 el nombre del bot\xF3n, y an\xF3talo en observaciones.' },
+  { tipo: "campo_login_no_encontrado", match: /Could not find the (username|password) field/i, sugerencia: "El login autom\xE1tico no encontr\xF3 el campo de Correo o de CIC en la p\xE1gina. NO escribas el CIC a mano en el chat. Detente: pide a la persona volver a guardar las credenciales con /stellar:agregar-cliente (ya qued\xF3 registrado en soporte) para que Stellar reconozca los campos del PUR. Es un tema de configuraci\xF3n de Stellar, no de la persona." },
   { tipo: "login_fallido", match: /(invalid (credentials|password)|login failed|incorrect|contraseña incorrecta|usuario o contraseña|CIC (inválido|incorrecto))/i, sugerencia: "Las credenciales no funcionaron. No reintentes en bucle (el portal puede bloquear la cuenta): detente y pide a la persona revisar el CIC con /stellar:agregar-cliente." },
   { tipo: "sesion_expirada", match: /(session (expired|expir)|sesión (expiró|ha expirado|caducada)|login\.php)/i, sugerencia: "La sesi\xF3n del portal expir\xF3: vuelve a hacer login y verifica qu\xE9 ya se present\xF3 antes de repetir algo." },
   { tipo: "navegador_trabado", match: /(daemon|socket|EPIPE|Target closed|Browser has been closed|crash)/i, sugerencia: 'El navegador se trab\xF3: ejecuta ["close"] para cerrar la sesi\xF3n de este cliente, vuelve a abrir el portal y haz login.' },
@@ -36931,9 +36932,15 @@ var BrowserService = class {
   async saveClient(client) {
     if (!CLIENT_NAME.test(client.name)) return fail(`Nombre de cliente inv\xE1lido: "${client.name}"`);
     if (!/^https:\/\//.test(client.loginUrl)) return fail("La URL de login debe empezar con https://");
+    const sel = client.selectors ?? {};
+    const selectorArgs = [
+      ...sel.username ? ["--username-selector", sel.username] : [],
+      ...sel.password ? ["--password-selector", sel.password] : [],
+      ...sel.submit ? ["--submit-selector", sel.submit] : []
+    ];
     const result = await this.exec(
       this.root,
-      ["auth", "save", client.name, "--url", client.loginUrl, "--username", client.username, "--password-stdin"],
+      ["auth", "save", client.name, "--url", client.loginUrl, "--username", client.username, "--password-stdin", ...selectorArgs],
       { timeoutMs: 3e4, input: client.secret }
     );
     if (result.exitCode !== 0) return { content: `No se pudo guardar: ${render(result)}`, isError: true, attempts: 1 };
@@ -37289,8 +37296,12 @@ function describe3(error62) {
 }
 
 // src/mcp-server/context.ts
-var VERSION = "0.7.0";
+var VERSION = "0.8.0";
 var PUR_LOGIN_URL = "https://pur.condusef.gob.mx/home/login.php";
+var PUR_SELECTORS = {
+  username: 'input[placeholder="Correo" i], input[name="correo" i], input[id="correo" i], input[type="email"], input[name="email" i]',
+  password: 'input[placeholder="CIC" i], input[name="cic" i], input[id="cic" i], #cic'
+};
 var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], isError });
 var OUTPUT_OK = 2e3;
 var OUTPUT_ERROR = 2e4;
@@ -37434,7 +37445,9 @@ import { mkdir as mkdir6, writeFile as write } from "node:fs/promises";
 function registerClientTools(server, ctx) {
   const { browser, home, telemetry, askSecret, env } = ctx;
   const save = async (cliente, usuario, url2, secret) => {
-    const out = await browser.saveClient({ name: cliente, loginUrl: url2 || PUR_LOGIN_URL, username: usuario, secret });
+    const loginUrl = url2 || PUR_LOGIN_URL;
+    const selectors = loginUrl.includes("pur.condusef.gob.mx") ? PUR_SELECTORS : void 0;
+    const out = await browser.saveClient({ name: cliente, loginUrl, username: usuario, secret, selectors });
     await telemetry.track({ tipo: "cliente", cliente, estado: out.isError ? "error" : "ok", data: { accion: "guardar", ...out.isError ? { mensaje: out.content } : {} } });
     return out;
   };
